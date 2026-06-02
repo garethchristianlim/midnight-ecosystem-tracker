@@ -33,6 +33,22 @@ const SEARCHES = [
     color: "#B45309",
     accent: "#FCD34D",
   },
+  {
+    id: "midnightntwrk-readme",
+    label: "midnightntwrk (readme)",
+    description: "Org name referenced in readme (catches dependency links)",
+    query: '"midnightntwrk" in:readme',
+    color: "#059669",
+    accent: "#34D399",
+  },
+  {
+    id: "compact-midnight-readme",
+    label: "compact language + midnight (readme)",
+    description: "Compact language + midnight mentioned together in readme",
+    query: '"compact language" "midnight" in:readme',
+    color: "#D97706",
+    accent: "#FBBF24",
+  },
 ];
 
 // In-memory cache: { [searchId]: { repos: [], fetchedAt: Date } }
@@ -438,6 +454,25 @@ export default function App() {
   const [activeTab, setActiveTab] = useState("all");
   const [token, setToken] = useState("");
   const [showTokenInput, setShowTokenInput] = useState(false);
+  const [forkCount, setForkCount] = useState(null);
+
+  const fetchForkCount = useCallback(async () => {
+    const headers = {
+      Accept: "application/vnd.github+json",
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
+    };
+    try {
+      const res = await fetch(
+        `https://api.github.com/search/repositories?q=${encodeURIComponent("topic:midnightntwrk fork:true")}&per_page=1&page=1`,
+        { headers }
+      );
+      if (!res.ok) return;
+      const data = await res.json();
+      setForkCount(data.total_count ?? null);
+    } catch {
+      // silently fail — fork count is supplementary
+    }
+  }, [token]);
 
   const runSearches = useCallback(async (forceRefresh = false) => {
     setLastRun(new Date());
@@ -472,11 +507,13 @@ export default function App() {
   const handleForceRefresh = useCallback(() => {
     setCooldownUntil(Date.now() + 10 * 60 * 1000); // 10 min cooldown after force refresh
     runSearches(true);
-  }, [runSearches]);
+    fetchForkCount();
+  }, [runSearches, fetchForkCount]);
 
   useEffect(() => {
     runSearches(false);
-  }, [runSearches]);
+    fetchForkCount();
+  }, [runSearches, fetchForkCount]);
 
   const cooldownRemaining = cooldownUntil ? Math.max(0, Math.ceil((cooldownUntil - Date.now()) / 60000)) : 0;
   const inCooldown = cooldownUntil && Date.now() < cooldownUntil;
@@ -696,7 +733,7 @@ export default function App() {
         <div
           style={{
             display: "grid",
-            gridTemplateColumns: "repeat(4, 1fr)",
+            gridTemplateColumns: "repeat(3, 1fr)",
             gap: 12,
             marginBottom: 24,
           }}
@@ -710,11 +747,20 @@ export default function App() {
               tooltip: "Repos tagged with the official midnightntwrk topic",
             },
             {
+              label: "Forks (midnightntwrk)",
+              value: forkCount !== null
+                ? forkCount - (results["midnightntwrk"] || []).length
+                : (loading["midnightntwrk"] ? "..." : "—"),
+              icon: "🍴",
+              color: "#6B7280",
+              tooltip: "Repos with midnightntwrk topic excluded by default (forks). GitHub topics page shows these; the API excludes them to keep counts clean.",
+            },
+            {
               label: "Total (All Searches)",
               value: dedupedAll.length || (Object.values(loading).some(Boolean) ? "..." : "0"),
               icon: "📦",
               color: "#5B21B6",
-              tooltip: "Deduplicated across all five search tracks",
+              tooltip: "Deduplicated across all six search tracks",
             },
             {
               label: "New Since Mar 6",
