@@ -6,18 +6,25 @@ Built by the [Midnight Foundation](https://midnight.network) DevRel team to moni
 
 ## What it does
 
-Runs three parallel GitHub topic searches and surfaces repos in two views:
+Runs seven parallel GitHub searches and surfaces repos across three views:
 
-- **New This Week** - repos created in the last 7 days (EC submission pipeline)
-- **Active This Week** - repos with commits or updates in the last 7 days (ecosystem health signal)
+- **All Searches** - every repo found, grouped by search track
+- **New Since Mar 6** - repos created since the first EC submission (cumulative pipeline)
+- **Active This Week** - repos with commits or updates in the last 7 days (ecosystem health)
 
 ### Search tracks
 
-| Topic | Query | Purpose |
-|---|---|---|
-| `midnightntwrk` | `topic:midnightntwrk` | Primary attribution tag |
-| `compact` | `topic:compact midnight` | Compact language builders |
-| `midnight` | `topic:midnight zk` | Broader ZK/Midnight builders |
+| #   | Label                                  | Query                                     | Purpose                                                                               |
+| --- | -------------------------------------- | ----------------------------------------- | ------------------------------------------------------------------------------------- |
+| 1   | `midnightntwrk`                        | `topic:midnightntwrk`                     | Official ecosystem topic tag                                                          |
+| 2   | `compact`                              | `topic:compact midnight`                  | Compact language builders                                                             |
+| 3   | `midnight + zk`                        | `topic:midnight zk`                       | Broader ZK/Midnight builders                                                          |
+| 4   | `midnight network (readme)`            | `"midnight network" in:readme`            | Exact phrase in README                                                                |
+| 5   | `midnightntwrk (readme)`               | `"midnightntwrk" in:readme`               | Org name in README (catches dependency links)                                         |
+| 6   | `compact language + midnight (readme)` | `"compact language" "midnight" in:readme` | Compact language + midnight mentioned together                                        |
+| 7   | `@midnight-ntwrk (package.json)`       | `@midnight-ntwrk filename:package.json`   | Repos importing the SDK directly — catches builders who skip topic/readme formalities |
+
+Track 7 uses the GitHub **code search API** (not repository search) and requires a token to run.
 
 ## Getting started
 
@@ -27,6 +34,7 @@ Runs three parallel GitHub topic searches and surfaces repos in two views:
 - npm v9+
 
 ### Install and run
+
 ```bash
 git clone https://github.com/laurenelee/midnight-ecosystem-tracker.git
 cd midnight-ecosystem-tracker
@@ -38,10 +46,9 @@ The app runs at `http://localhost:5173` by default.
 
 ## Rate limits
 
-The GitHub Search API allows **60 requests per hour** unauthenticated. This app makes 3 requests per refresh (one per search track), so you can refresh up to 20 times per hour without a token.
+The GitHub Search API allows **60 requests per hour** unauthenticated. Tracks 1–6 use the repository search API; track 7 (package.json code search) requires authentication and cannot run without a token.
 
-To increase this to 5,000 requests per hour, paste your GitHub personal access token into the token field in the app UI. The token is held in memory only and never stored.
-
+To increase limits to 5,000 requests per hour and enable all 7 tracks, paste a GitHub personal access token into the token field in the app UI. The token is held in memory only and never stored.
 
 ## Add your project
 
@@ -49,9 +56,9 @@ If you're building on Midnight Network, add the `midnightntwrk` GitHub topic to 
 
 ➜ [How to add a GitHub topic](https://docs.github.com/en/repositories/managing-your-repositorys-settings-and-features/customizing-your-repository/classifying-your-repository-with-topics)
 
-
 ## Learn more
 
 - [Midnight Network](https://midnight.network)
 - [Developer docs](https://docs.midnight.network)
-- [Ecosystem report](https://docs.midnight.network/blog/get-your-project-on-the-map)
+- [Ecosystem Report](https://www.developerreport.com/ecosystems/midnight)
+- [Get your project added to the ecosystem report](https://docs.midnight.network/blog/get-your-project-on-the-map)
