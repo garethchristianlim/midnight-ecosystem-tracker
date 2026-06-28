@@ -49,6 +49,16 @@ const SEARCHES = [
     color: "#D97706",
     accent: "#FBBF24",
   },
+  {
+    id: "midnight-package-json",
+    label: "@midnight-ntwrk (package.json)",
+    description:
+      "Repos importing @midnight-ntwrk SDK — catches builders who skip topic/readme formalities",
+    query: "@midnight-ntwrk filename:package.json",
+    type: "code", // uses code search API, not repo search API
+    color: "#7C2D12",
+    accent: "#FB923C",
+  },
 ];
 
 // In-memory cache: { [searchId]: { repos: [], fetchedAt: Date } }
@@ -96,7 +106,7 @@ async function fetchRepos(query, token = "") {
   };
 
   const firstUrl = `https://api.github.com/search/repositories?q=${encodeURIComponent(
-    query
+    query,
   )}&sort=updated&order=desc&per_page=100&page=1`;
 
   const firstRes = await fetch(firstUrl, { headers });
@@ -111,7 +121,7 @@ async function fetchRepos(query, token = "") {
 
   for (let page = 2; page <= totalPages; page++) {
     const url = `https://api.github.com/search/repositories?q=${encodeURIComponent(
-      query
+      query,
     )}&sort=updated&order=desc&per_page=100&page=${page}`;
     const res = await fetch(url, { headers });
     if (!res.ok) break;
@@ -120,6 +130,57 @@ async function fetchRepos(query, token = "") {
   }
 
   return allItems;
+}
+
+// Code search API: returns files, so we extract and deduplicate repos from file results.
+// Requires authentication — the code search API blocks unauthenticated requests.
+async function fetchCodeSearchRepos(query, token = "") {
+  if (!token) throw new Error("CODE_SEARCH_REQUIRES_TOKEN");
+
+  const headers = {
+    Accept: "application/vnd.github+json",
+    Authorization: `Bearer ${token}`,
+  };
+
+  const repoMap = new Map(); // id -> repo object
+
+  for (let page = 1; page <= 10; page++) {
+    const url = `https://api.github.com/search/code?q=${encodeURIComponent(
+      query,
+    )}&per_page=100&page=${page}`;
+    const res = await fetch(url, { headers });
+    if (!res.ok) {
+      if (page === 1) throw new Error(`GitHub API error: ${res.status}`);
+      break;
+    }
+    const data = await res.json();
+    const items = data.items || [];
+    if (items.length === 0) break;
+
+    for (const item of items) {
+      const repo = item.repository;
+      if (repo && !repoMap.has(repo.id)) {
+        // MinimalRepository objects from code search have most fields but not topics.
+        // Normalise to ensure RepoCard never sees undefined for required fields.
+        repoMap.set(repo.id, {
+          ...repo,
+          stargazers_count: repo.stargazers_count ?? 0,
+          topics: repo.topics ?? [],
+          language: repo.language ?? null,
+          updated_at:
+            repo.updated_at ?? repo.pushed_at ?? new Date().toISOString(),
+          created_at: repo.created_at ?? new Date().toISOString(),
+          description: repo.description ?? null,
+        });
+      }
+    }
+
+    if (items.length < 100) break;
+    // Small pause between pages to stay under secondary rate limits
+    if (page < 10) await new Promise((r) => setTimeout(r, 500));
+  }
+
+  return Array.from(repoMap.values());
 }
 
 function RepoCard({ repo, isNewRepo, accent }) {
@@ -225,7 +286,15 @@ function RepoCard({ repo, isNewRepo, accent }) {
         }}
       >
         {repo.language && (
-          <span style={{ fontSize: 10, color: "#64748B", display: "flex", alignItems: "center", gap: 4 }}>
+          <span
+            style={{
+              fontSize: 10,
+              color: "#64748B",
+              display: "flex",
+              alignItems: "center",
+              gap: 4,
+            }}
+          >
             <span
               style={{
                 width: 8,
@@ -260,17 +329,26 @@ function RepoCard({ repo, isNewRepo, accent }) {
               style={{
                 fontSize: 10,
                 color:
-                  t === "midnightntwrk" || t === "midnight" || t === "compact" || t === "compact-framework"
+                  t === "midnightntwrk" ||
+                  t === "midnight" ||
+                  t === "compact" ||
+                  t === "compact-framework"
                     ? accent
                     : "#475569",
                 background:
-                  t === "midnightntwrk" || t === "midnight" || t === "compact" || t === "compact-framework"
+                  t === "midnightntwrk" ||
+                  t === "midnight" ||
+                  t === "compact" ||
+                  t === "compact-framework"
                     ? "rgba(167,139,250,0.1)"
                     : "rgba(255,255,255,0.04)",
                 padding: "2px 6px",
                 borderRadius: 4,
                 border:
-                  t === "midnightntwrk" || t === "midnight" || t === "compact" || t === "compact-framework"
+                  t === "midnightntwrk" ||
+                  t === "midnight" ||
+                  t === "compact" ||
+                  t === "compact-framework"
                     ? "1px solid rgba(167,139,250,0.2)"
                     : "1px solid rgba(255,255,255,0.06)",
               }}
@@ -330,7 +408,9 @@ function SearchPanel({ search, repos, loading, error, newCount, cacheEntry }) {
               fontFamily: "'JetBrains Mono', monospace",
             }}
           >
-            {search.query.startsWith("topic:") ? `topic:${search.label}` : search.query}
+            {search.query.startsWith("topic:")
+              ? `topic:${search.label}`
+              : search.query}
           </span>
           <span style={{ fontSize: 11, color: "#64748B" }}>
             {search.description}
@@ -355,8 +435,15 @@ function SearchPanel({ search, repos, loading, error, newCount, cacheEntry }) {
             <span style={{ fontSize: 11, color: "#475569" }}>
               {repos.length} repos
               {cacheEntry && (
-                <span style={{ color: cacheEntry.fromCache ? "#22D3EE" : "#4ADE80", marginLeft: 5 }}>
-                  {cacheEntry.fromCache ? `· cached ${cacheAge}m ago` : "· fresh"}
+                <span
+                  style={{
+                    color: cacheEntry.fromCache ? "#22D3EE" : "#4ADE80",
+                    marginLeft: 5,
+                  }}
+                >
+                  {cacheEntry.fromCache
+                    ? `· cached ${cacheAge}m ago`
+                    : "· fresh"}
                 </span>
               )}
             </span>
@@ -390,7 +477,9 @@ function SearchPanel({ search, repos, loading, error, newCount, cacheEntry }) {
                   animation: "spin 0.8s linear infinite",
                 }}
               />
-              Fetching from GitHub...
+              {search.type === "code"
+                ? "Scanning package.json files across GitHub (up to 10 pages)…"
+                : "Fetching from GitHub..."}
             </div>
           )}
           {error && (
@@ -404,7 +493,9 @@ function SearchPanel({ search, repos, loading, error, newCount, cacheEntry }) {
             >
               {error.includes("403")
                 ? "Rate limited by GitHub API. Add a token or wait ~60s."
-                : `Error: ${error}`}
+                : error === "CODE_SEARCH_REQUIRES_TOKEN"
+                  ? "Code search requires a GitHub token — add one via the 🔑 Token button above."
+                  : `Error: ${error}`}
             </div>
           )}
           {!loading && !error && repos && repos.length === 0 && (
@@ -464,7 +555,7 @@ export default function App() {
     try {
       const res = await fetch(
         `https://api.github.com/search/repositories?q=${encodeURIComponent("topic:midnightntwrk fork:true")}&per_page=1&page=1`,
-        { headers }
+        { headers },
       );
       if (!res.ok) return;
       const data = await res.json();
@@ -474,35 +565,50 @@ export default function App() {
     }
   }, [token]);
 
-  const runSearches = useCallback(async (forceRefresh = false) => {
-    setLastRun(new Date());
-    for (const s of SEARCHES) {
-      // Check cache first unless forcing refresh
-      if (!forceRefresh) {
-        const cached = getCached(s.id);
-        if (cached) {
-          setResults((prev) => ({ ...prev, [s.id]: cached.repos }));
-          setCacheInfo((prev) => ({ ...prev, [s.id]: { fromCache: true, fetchedAt: cached.fetchedAt } }));
-          continue;
+  const runSearches = useCallback(
+    async (forceRefresh = false) => {
+      setLastRun(new Date());
+      for (const s of SEARCHES) {
+        // Check cache first unless forcing refresh
+        if (!forceRefresh) {
+          const cached = getCached(s.id);
+          if (cached) {
+            setResults((prev) => ({ ...prev, [s.id]: cached.repos }));
+            setCacheInfo((prev) => ({
+              ...prev,
+              [s.id]: { fromCache: true, fetchedAt: cached.fetchedAt },
+            }));
+            continue;
+          }
+        }
+        setLoading((prev) => ({ ...prev, [s.id]: true }));
+        setErrors((prev) => ({ ...prev, [s.id]: null }));
+        try {
+          // Route to the appropriate fetch function based on search type
+          const repos =
+            s.type === "code"
+              ? await fetchCodeSearchRepos(s.query, token)
+              : await fetchRepos(s.query, token);
+          const filtered = s.filter ? repos.filter(s.filter) : repos;
+          // Sort newest-first by updated_at within each track
+          filtered.sort(
+            (a, b) => new Date(b.updated_at) - new Date(a.updated_at),
+          );
+          setCached(s.id, filtered);
+          setResults((prev) => ({ ...prev, [s.id]: filtered }));
+          setCacheInfo((prev) => ({
+            ...prev,
+            [s.id]: { fromCache: false, fetchedAt: Date.now() },
+          }));
+        } catch (e) {
+          setErrors((prev) => ({ ...prev, [s.id]: e.message }));
+        } finally {
+          setLoading((prev) => ({ ...prev, [s.id]: false }));
         }
       }
-      setLoading((prev) => ({ ...prev, [s.id]: true }));
-      setErrors((prev) => ({ ...prev, [s.id]: null }));
-      try {
-        const repos = await fetchRepos(s.query, token);
-        const filtered = s.filter ? repos.filter(s.filter) : repos;
-        // Sort newest-first by updated_at within each track
-        filtered.sort((a, b) => new Date(b.updated_at) - new Date(a.updated_at));
-        setCached(s.id, filtered);
-        setResults((prev) => ({ ...prev, [s.id]: filtered }));
-        setCacheInfo((prev) => ({ ...prev, [s.id]: { fromCache: false, fetchedAt: Date.now() } }));
-      } catch (e) {
-        setErrors((prev) => ({ ...prev, [s.id]: e.message }));
-      } finally {
-        setLoading((prev) => ({ ...prev, [s.id]: false }));
-      }
-    }
-  }, [token]);
+    },
+    [token],
+  );
 
   const handleForceRefresh = useCallback(() => {
     setCooldownUntil(Date.now() + 10 * 60 * 1000); // 10 min cooldown after force refresh
@@ -515,7 +621,9 @@ export default function App() {
     fetchForkCount();
   }, [runSearches, fetchForkCount]);
 
-  const cooldownRemaining = cooldownUntil ? Math.max(0, Math.ceil((cooldownUntil - Date.now()) / 60000)) : 0;
+  const cooldownRemaining = cooldownUntil
+    ? Math.max(0, Math.ceil((cooldownUntil - Date.now()) / 60000))
+    : 0;
   const inCooldown = cooldownUntil && Date.now() < cooldownUntil;
 
   const allRepos = Object.values(results).flat();
@@ -535,11 +643,15 @@ export default function App() {
   // Rolling 7-day window for weekly velocity tracking
   const weekAgo7 = new Date();
   weekAgo7.setDate(weekAgo7.getDate() - 7);
-  const newLast7Days = dedupedAll.filter((r) => new Date(r.created_at) >= weekAgo7);
+  const newLast7Days = dedupedAll.filter(
+    (r) => new Date(r.created_at) >= weekAgo7,
+  );
   const totalNew7 = newLast7Days.length;
 
   const activeThisWeek = dedupedAll.filter((r) => isActive(r.updated_at));
-  activeThisWeek.sort((a, b) => new Date(b.updated_at) - new Date(a.updated_at));
+  activeThisWeek.sort(
+    (a, b) => new Date(b.updated_at) - new Date(a.updated_at),
+  );
 
   const tabs = [
     { id: "all", label: "All Searches" },
@@ -623,8 +735,10 @@ export default function App() {
               {lastRun && (
                 <span style={{ fontSize: 11, color: "#475569" }}>
                   Last run: {lastRun.toLocaleTimeString()}
-                  {Object.values(cacheInfo).some(c => c.fromCache) && (
-                    <span style={{ color: "#22D3EE", marginLeft: 5 }}>(cached)</span>
+                  {Object.values(cacheInfo).some((c) => c.fromCache) && (
+                    <span style={{ color: "#22D3EE", marginLeft: 5 }}>
+                      (cached)
+                    </span>
                   )}
                 </span>
               )}
@@ -663,7 +777,11 @@ export default function App() {
               <button
                 onClick={handleForceRefresh}
                 disabled={Object.values(loading).some(Boolean) || inCooldown}
-                title={inCooldown ? `Force refresh available in ~${cooldownRemaining}m` : "Force fresh data from GitHub API"}
+                title={
+                  inCooldown
+                    ? `Force refresh available in ~${cooldownRemaining}m`
+                    : "Force fresh data from GitHub API"
+                }
                 style={{
                   background: inCooldown
                     ? "rgba(124,58,237,0.2)"
@@ -675,14 +793,17 @@ export default function App() {
                   padding: "6px 14px",
                   borderRadius: 6,
                   cursor: inCooldown ? "not-allowed" : "pointer",
-                  opacity: (Object.values(loading).some(Boolean) || inCooldown) ? 0.6 : 1,
+                  opacity:
+                    Object.values(loading).some(Boolean) || inCooldown
+                      ? 0.6
+                      : 1,
                 }}
               >
                 {Object.values(loading).some(Boolean)
                   ? "Fetching..."
                   : inCooldown
-                  ? `⏳ ~${cooldownRemaining}m`
-                  : "⚡ Force Refresh"}
+                    ? `⏳ ~${cooldownRemaining}m`
+                    : "⚡ Force Refresh"}
               </button>
             </div>
           </div>
@@ -700,7 +821,9 @@ export default function App() {
                 gap: 10,
               }}
             >
-              <span style={{ fontSize: 11, color: "#94A3B8", whiteSpace: "nowrap" }}>
+              <span
+                style={{ fontSize: 11, color: "#94A3B8", whiteSpace: "nowrap" }}
+              >
                 GitHub Token (increases rate limit from 60 to 5000 req/hr):
               </span>
               <input
@@ -741,44 +864,60 @@ export default function App() {
           {[
             {
               label: "midnightntwrk Repos",
-              value: (results["midnightntwrk"] || []).length || (loading["midnightntwrk"] ? "..." : "0"),
+              value:
+                (results["midnightntwrk"] || []).length ||
+                (loading["midnightntwrk"] ? "..." : "0"),
               icon: "🌑",
               color: "#7C3AED",
               tooltip: "Repos tagged with the official midnightntwrk topic",
             },
             {
               label: "Forks (midnightntwrk)",
-              value: forkCount !== null
-                ? forkCount - (results["midnightntwrk"] || []).length
-                : (loading["midnightntwrk"] ? "..." : "—"),
+              value:
+                forkCount !== null
+                  ? forkCount - (results["midnightntwrk"] || []).length
+                  : loading["midnightntwrk"]
+                    ? "..."
+                    : "—",
               icon: "🍴",
               color: "#6B7280",
-              tooltip: "Repos with midnightntwrk topic excluded by default (forks). GitHub topics page shows these; the API excludes them to keep counts clean.",
+              tooltip:
+                "Repos with midnightntwrk topic excluded by default (forks). GitHub topics page shows these; the API excludes them to keep counts clean.",
             },
             {
               label: "Total (All Searches)",
-              value: dedupedAll.length || (Object.values(loading).some(Boolean) ? "..." : "0"),
+              value:
+                dedupedAll.length ||
+                (Object.values(loading).some(Boolean) ? "..." : "0"),
               icon: "📦",
               color: "#5B21B6",
-              tooltip: "Deduplicated across all six search tracks",
+              tooltip: "Deduplicated across all seven search tracks",
             },
             {
               label: "New Since Mar 6",
-              value: totalNew || (Object.values(loading).some(Boolean) ? "..." : "0"),
+              value:
+                totalNew ||
+                (Object.values(loading).some(Boolean) ? "..." : "0"),
               icon: "✨",
               color: "#0E7490",
-              tooltip: "Repos created since EC submission on March 6 (cumulative pipeline)",
+              tooltip:
+                "Repos created since EC submission on March 6 (cumulative pipeline)",
             },
             {
               label: "New Last 7 Days",
-              value: totalNew7 || (Object.values(loading).some(Boolean) ? "..." : "0"),
+              value:
+                totalNew7 ||
+                (Object.values(loading).some(Boolean) ? "..." : "0"),
               icon: "📈",
               color: "#065F46",
-              tooltip: "Repos created in the rolling 7-day window (log Sundays for weekly velocity)",
+              tooltip:
+                "Repos created in the rolling 7-day window (log Sundays for weekly velocity)",
             },
             {
               label: "Active This Week",
-              value: activeThisWeek.length || (Object.values(loading).some(Boolean) ? "..." : "0"),
+              value:
+                activeThisWeek.length ||
+                (Object.values(loading).some(Boolean) ? "..." : "0"),
               icon: "⚡",
               color: "#1D4ED8",
               tooltip: "Repos with commits or updates in the last 7 days",
@@ -860,9 +999,9 @@ export default function App() {
               repos={results[s.id]}
               loading={loading[s.id]}
               error={errors[s.id]}
-              newCount={(results[s.id] || []).filter((r) =>
-                isNew(r.created_at)
-              ).length}
+              newCount={
+                (results[s.id] || []).filter((r) => isNew(r.created_at)).length
+              }
               cacheEntry={cacheInfo[s.id]}
             />
           ))}
@@ -918,33 +1057,54 @@ export default function App() {
 
         {activeTab === "active" && (
           <div>
-            <div style={{
-              padding: "10px 14px",
-              marginBottom: 16,
-              background: "rgba(14,116,144,0.08)",
-              border: "1px solid rgba(34,211,238,0.15)",
-              borderRadius: 8,
-              fontSize: 11,
-              color: "#94A3B8",
-              lineHeight: 1.6,
-            }}>
-              Repos with commits or updates in the last 7 days, regardless of when they were created.
-              This includes your existing ecosystem staying active, not just new arrivals.
+            <div
+              style={{
+                padding: "10px 14px",
+                marginBottom: 16,
+                background: "rgba(14,116,144,0.08)",
+                border: "1px solid rgba(34,211,238,0.15)",
+                borderRadius: 8,
+                fontSize: 11,
+                color: "#94A3B8",
+                lineHeight: 1.6,
+              }}
+            >
+              Repos with commits or updates in the last 7 days, regardless of
+              when they were created. This includes your existing ecosystem
+              staying active, not just new arrivals.
             </div>
-            {activeThisWeek.length === 0 && !Object.values(loading).some(Boolean) ? (
-              <div style={{ textAlign: "center", padding: "60px 20px", color: "#475569", fontSize: 13 }}>
+            {activeThisWeek.length === 0 &&
+            !Object.values(loading).some(Boolean) ? (
+              <div
+                style={{
+                  textAlign: "center",
+                  padding: "60px 20px",
+                  color: "#475569",
+                  fontSize: 13,
+                }}
+              >
                 No repos updated in the last 7 days across all searches.
               </div>
             ) : Object.values(loading).some(Boolean) ? (
-              <div style={{ textAlign: "center", padding: "60px 20px", color: "#475569", fontSize: 13 }}>
-                <div style={{
-                  width: 24, height: 24,
-                  border: "2px solid #0E7490",
-                  borderTopColor: "transparent",
-                  borderRadius: "50%",
-                  animation: "spin 0.8s linear infinite",
-                  margin: "0 auto 12px",
-                }} />
+              <div
+                style={{
+                  textAlign: "center",
+                  padding: "60px 20px",
+                  color: "#475569",
+                  fontSize: 13,
+                }}
+              >
+                <div
+                  style={{
+                    width: 24,
+                    height: 24,
+                    border: "2px solid #0E7490",
+                    borderTopColor: "transparent",
+                    borderRadius: "50%",
+                    animation: "spin 0.8s linear infinite",
+                    margin: "0 auto 12px",
+                  }}
+                />
                 Loading...
               </div>
             ) : (
@@ -970,7 +1130,8 @@ export default function App() {
           }}
         >
           <div style={{ fontSize: 10, color: "#334155" }}>
-            GitHub API: 60 req/hr unauthenticated. Add a token for 5,000 req/hr.
+            GitHub API: 60 req/hr unauthenticated · Code search (section 7)
+            requires a token.
           </div>
           <div style={{ fontSize: 10, color: "#334155" }}>
             Midnight Foundation DevRel ·{" "}
