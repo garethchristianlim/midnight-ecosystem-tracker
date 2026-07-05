@@ -49,17 +49,11 @@ const SEARCHES = [
     color: "#D97706",
     accent: "#FBBF24",
   },
-  {
-    id: "midnight-package-json",
-    label: "@midnight-ntwrk (package.json)",
-    description:
-      "Repos importing @midnight-ntwrk SDK — catches builders who skip topic/readme formalities",
-    query: "@midnight-ntwrk filename:package.json",
-    type: "code", // uses code search API, not repo search API
-    color: "#7C2D12",
-    accent: "#FB923C",
-  },
 ];
+// NOTE: The @midnight-ntwrk package.json code search (Section 7) was removed.
+// GitHub's code search REST API doesn't reliably handle the @ symbol — returns 0 results
+// even with a valid token. This search is run manually each Sunday via Chrome browser
+// as part of the ec-repo-qualifier skill workflow.
 
 // In-memory cache: { [searchId]: { repos: [], fetchedAt: Date } }
 const CACHE = {};
