@@ -49,11 +49,19 @@ const SEARCHES = [
     color: "#D97706",
     accent: "#FBBF24",
   },
+  // Track 7 (code search) is wired but not yet returning results in-app.
+  // Proxy confirmed working via curl; issue is somewhere between the app
+  // and the proxy. Run manually via Chrome until resolved. Aug 19 2026.
+  // {
+  //   id: "midnight-ntwrk-pkg",
+  //   label: "@midnight-ntwrk (package.json)",
+  //   description: "Repos importing the SDK directly (code search, token required)",
+  //   query: "@midnight-ntwrk path:package.json",
+  //   type: "code",
+  //   color: "#BE123C",
+  //   accent: "#FB7185",
+  // },
 ];
-// NOTE: The @midnight-ntwrk package.json code search (Section 7) was removed.
-// GitHub's code search REST API doesn't reliably handle the @ symbol — returns 0 results
-// even with a valid token. This search is run manually each Sunday via Chrome browser
-// as part of the ec-repo-qualifier skill workflow.
 
 // In-memory cache: { [searchId]: { repos: [], fetchedAt: Date } }
 const CACHE = {};
@@ -121,6 +129,7 @@ async function fetchRepos(query, token = "") {
     if (!res.ok) break;
     const data = await res.json();
     allItems = [...allItems, ...(data.items || [])];
+    if (page < totalPages) await new Promise((r) => setTimeout(r, 2500));
   }
 
   return allItems;
@@ -139,7 +148,7 @@ async function fetchCodeSearchRepos(query, token = "") {
   const repoMap = new Map(); // id -> repo object
 
   for (let page = 1; page <= 10; page++) {
-    const url = `https://api.github.com/search/code?q=${encodeURIComponent(
+    const url = `/gh-code?q=${encodeURIComponent(
       query,
     )}&per_page=100&page=${page}`;
     const res = await fetch(url, { headers });
@@ -613,7 +622,8 @@ export default function App() {
   useEffect(() => {
     runSearches(false);
     fetchForkCount();
-  }, [runSearches, fetchForkCount]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const cooldownRemaining = cooldownUntil
     ? Math.max(0, Math.ceil((cooldownUntil - Date.now()) / 60000))
@@ -818,7 +828,7 @@ export default function App() {
               <span
                 style={{ fontSize: 11, color: "#94A3B8", whiteSpace: "nowrap" }}
               >
-                GitHub Token (increases rate limit from 60 to 5000 req/hr):
+                GitHub Token (search API: 10 → 30 req/min):
               </span>
               <input
                 type="password"
@@ -863,7 +873,7 @@ export default function App() {
                 (loading["midnightntwrk"] ? "..." : "0"),
               icon: "🌑",
               color: "#7C3AED",
-              tooltip: "Repos tagged with the official midnightntwrk topic",
+              tooltip: "Deduplicated across all seven search tracks",
             },
             {
               label: "Forks (midnightntwrk)",
@@ -1124,8 +1134,8 @@ export default function App() {
           }}
         >
           <div style={{ fontSize: 10, color: "#334155" }}>
-            GitHub API: 60 req/hr unauthenticated · Code search (section 7)
-            requires a token.
+            Search API: 10 req/min unauthenticated, 30 with token · Track 7
+            (code search) needs a token and the dev-server proxy.
           </div>
           <div style={{ fontSize: 10, color: "#334155" }}>
             Midnight Foundation DevRel ·{" "}
