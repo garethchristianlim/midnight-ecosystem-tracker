@@ -14,19 +14,18 @@ Runs six parallel GitHub searches and surfaces repos across three views:
 
 ### Search tracks
 
-| #   | Label                                  | Query                                     | Purpose                                                                              |
-| --- | -------------------------------------- | ----------------------------------------- | ------------------------------------------------------------------------------------ |
-| 1   | `midnightntwrk`                        | `topic:midnightntwrk`                     | Official ecosystem topic tag                                                         |
-| 2   | `compact`                              | `topic:compact midnight`                  | Compact language builders                                                            |
-| 3   | `midnight + zk`                        | `topic:midnight zk`                       | Broader ZK/Midnight builders                                                         |
-| 4   | `midnight network (readme)`            | `"midnight network" in:readme`            | Exact phrase in README                                                               |
-| 5   | `midnightntwrk (readme)`               | `"midnightntwrk" in:readme`               | Org name in README (catches dependency links)                                        |
-| 6   | `compact language + midnight (readme)` | `"compact language" "midnight" in:readme` | Compact language + midnight mentioned together                                       |
-| 7   | `@midnight-ntwrk (package.json)`       | `@midnight-ntwrk path:package.json`       | Repos importing the SDK directly, catches builders who skip topic/readme formalities |
+| #   | Label                                  | Query                                     | Purpose                                        |
+| --- | -------------------------------------- | ----------------------------------------- | ---------------------------------------------- |
+| 1   | `midnightntwrk`                        | `topic:midnightntwrk`                     | Official ecosystem topic tag                   |
+| 2   | `compact`                              | `topic:compact midnight`                  | Compact language builders                      |
+| 3   | `midnight + zk`                        | `topic:midnight zk`                       | Broader ZK/Midnight builders                   |
+| 4   | `midnight network (readme)`            | `"midnight network" in:readme`            | Exact phrase in README                         |
+| 5   | `midnightntwrk (readme)`               | `"midnightntwrk" in:readme`               | Org name in README (catches dependency links)  |
+| 6   | `compact language + midnight (readme)` | `"compact language" "midnight" in:readme` | Compact language + midnight mentioned together |
 
-Track 7 uses the GitHub **code search API** (not repository search) and requires a token to run.
+All six use the GitHub repository search API.
 
-> **Query gotcha:** use `path:`, not `filename:`. The `filename:` qualifier is deprecated and returns zero results with no error. The web UI accepts glob syntax (`path:**/package.json`); the REST API does suffix matching, so the glob is unnecessary there.
+A seventh track exists in the codebase, currently disabled: an SDK import scan using `@midnight-ntwrk path:package.json` against GitHub code search. Code search sends no CORS headers, so it has to run through a Vite dev-server proxy (`/gh-code`, see `vite.config.js`), and that wiring is unfinished. It is run manually through the GitHub web UI in the meantime, which accepts glob syntax (`path:**/package.json`). Note that `filename:` is deprecated and returns zero results with no error.
 
 ## What this tracker does not catch
 
@@ -45,7 +44,7 @@ If you are building ecosystem detection for any network with a formal deployment
 
 ### Install and run
 
-```
+```bash
 git clone https://github.com/laurenelee/midnight-ecosystem-tracker.git
 cd midnight-ecosystem-tracker
 npm install
@@ -56,7 +55,9 @@ The app runs at `http://localhost:5173` by default.
 
 ## Rate limits
 
-The GitHub Search API allows **60 requests per hour** unauthenticated. Tracks 1–6 use the repository search API; track 7 (package.json code search) requires authentication and cannot run without a token.
+The GitHub **search** API is limited separately from the core API, and much more tightly: **10 requests per minute unauthenticated, 30 with a token**. This is not the 5,000/hour figure that applies elsewhere, which is an easy and costly thing to assume.
+
+Six tracks paginating up to ten pages each can exceed 30 requests in seconds, so `fetchRepos` throttles to one request every 2.5 seconds. A full refresh is correspondingly slow. That is deliberate.
 
 Paste a personal access token (classic, `public_repo` scope) into the token field in the app UI. It is held in memory only and never stored, so it needs re-entering after any restart.
 
