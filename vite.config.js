@@ -3,6 +3,9 @@ import react from "@vitejs/plugin-react";
 
 // https://vite.dev/config/
 export default defineConfig({
+  // GitHub Pages serves the site from /<repo-name>/, so built asset paths
+  // must be prefixed. The dev server ignores this for `npm run dev`.
+  base: "/midnight-ecosystem-tracker/",
   plugins: [react()],
   server: {
     proxy: {
